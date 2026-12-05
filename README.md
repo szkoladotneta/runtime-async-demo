@@ -1,27 +1,31 @@
-# Runtime Async w .NET 11
+# Runtime Async w .NET 11 · demo v2
 
-To demo z odcinka Szkoły Dotneta. `RunAsync` wywołuje `FindAsync`, a ta metoda wywołuje `LoadAsync`. W `LoadAsync` pobieram bieżący stos przez `new StackTrace()`. Potem rzucam wyjątek i odczytuję jego stos z `Exception.StackTrace`.
+Trzy tryby w jednym projekcie pokazują zawieszenie, stos wywołań i alokacje. Do demonstracji użyłem [.NET SDK 11.0.100](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) na macOS ARM64. Uruchom polecenia w katalogu z `Demo.csproj`.
 
-## Uruchom oba przebiegi
-
-Zainstaluj [.NET SDK 11.0.100](https://dotnet.microsoft.com/en-us/download/dotnet/11.0) i otwórz terminal w katalogu z `RuntimeAsyncDemo.csproj`.
+## Zawieszenie i stos w Debug
 
 ```sh
 dotnet --version
-dotnet build -t:Rebuild -c Debug -o ./out/before
-dotnet ./out/before/RuntimeAsyncDemo.dll
+dotnet build Demo.csproj -t:Rebuild -c Debug -o ./out/debug/before
+dotnet ./out/debug/before/Demo.dll --await
+dotnet ./out/debug/before/Demo.dll --stack
 
-dotnet build -t:Rebuild -c Debug -p:Features=runtime-async=on -o ./out/after
-dotnet ./out/after/RuntimeAsyncDemo.dll
+dotnet build Demo.csproj -t:Rebuild -c Debug -p:Features=runtime-async=on -o ./out/debug/after
+dotnet ./out/debug/after/Demo.dll --stack
 ```
 
-W obu przebiegach kompilujesz ten sam `Program.cs` w trybie Debug. W drugim poleceniu `dotnet build` dochodzi `-p:Features=runtime-async=on`.
+W `--await` kontrolowane zadanie pozostaje nieukończone aż do `SetResult`. Po wznowieniu metoda zwraca `126,50`. W `--stack` gotowe zadania pozwalają pokazać bieżący łańcuch wywołań. Program wypisuje go osobno od śladu wyjątku.
 
-| Odczyt | Pierwszy przebieg | Z Runtime Async |
-|---|---:|---:|
-| `new StackTrace()` w trakcie działania metody | 13 ramek | 5 ramek |
-| `Exception.StackTrace` w `catch` | 4 ramki | 4 ramki |
+## Alokacje w Release
 
-Takie wyniki otrzymałem na macOS ARM64 z SDK 11.0.100. `Task.CompletedTask` pozwala tu obejrzeć wszystkie trzy metody na stosie podczas jednego odczytu. Jeśli zmienisz kod, konfigurację lub SDK, liczba ramek może się zmienić.
+```sh
+dotnet build Demo.csproj -t:Rebuild -c Release -o ./out/release/before
+dotnet ./out/release/before/Demo.dll --allocations
 
-[Dokumentacja Runtime Async w Microsoft Learn](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime#runtime-async)
+dotnet build Demo.csproj -t:Rebuild -c Release -p:Features=runtime-async=on -o ./out/release/after
+dotnet ./out/release/after/Demo.dll --allocations
+```
+
+Na macOS ARM64 trzy próby po 200 000 wywołań dały **240 B/op** przed włączeniem i **80 B/op** po włączeniu Runtime Async. `GC.GetAllocatedBytesForCurrentThread()` mierzy alokacje na wątku wykonującym pętlę z gotowym wynikiem. Wynik może zależeć od platformy, SDK i kodu.
+
+[Dokumentacja Runtime Async](https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime#runtime-async) · [Mikrobenchmarki Stephena Touba](https://devblogs.microsoft.com/dotnet/performance-improvements-in-net-11/)
